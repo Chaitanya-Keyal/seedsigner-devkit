@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+#
+# Write a seedsigner-os image to a microSD card in a USB card reader, from Linux or WSL,
+# keeping the card's boot files (wifi.txt, wpa_supplicant.conf, authorized_keys,
+# tailscale/) so a reflashed dev device comes back on the same network.
+#
+#   ss-flash <image.img> [--authkey FILE]
+#   ss-flash --check <image.img>
+#
+#   1. On WSL, attaches the card reader with usbipd-win if no USB disk is present
+#      (set SS_FLASH_USB_ID to the reader's VID:PID; bind it once from an admin prompt
+#      with `usbipd bind --force --hardware-id VID:PID`, as Windows holds on to it).
+#   2. Finds the one USB disk, shows its size and model, and asks you to type its name.
+#   3. Copies the boot files off the card, writes the image with dd, reads it back to
+#      check it, then puts the boot files back, plus FILE as tailscale-authkey.
+#
+# --check only reads: it says whether the card starts with the image, by comparing their
+# sha256 over the image's length. That identifies a release card (a release device never
+# writes to its card), not a dev one, which gets its boot files back after the image.
+#
+# Needs sudo (modprobe, dd, mount). The boot files only exist in a temporary folder
+# while this runs.
+
+set -euo pipefail
+
+die() { echo "ss-flash: $*" >&2; exit 1; }
+
+IMAGE=""
+AUTHKEY=""
+CHECK=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --authkey) AUTHKEY="${2:-}"; [ -f "$AUTHKEY" ] || die "no auth key file: $AUTHKEY"; shift 2 ;;
+    --check) CHECK=1; shift ;;
+    -h|--help) sed -n '3,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) die "unknown option: $1" ;;
+    *) [ -z "$IMAGE" ] || die "one image only"; IMAGE="$1"; shift ;;
+  esac
+done
+[ -f "$IMAGE" ] || die "usage: ss-flash <image.img> [--authkey FILE] | --check <image.img>"
+[ "$CHECK" = 0 ] || [ -z "$AUTHKEY" ] || die "--check doesn't write, so no --authkey"
+
+USBIPD="/mnt/c/Program Files/usbipd-win/usbipd.exe"
+usb_disks() { lsblk -dnpo NAME,TRAN | awk '$2 == "usb" { print $1 }'; }
+
+TMP="$(mktemp -d)"
+MNT="$TMP/boot"
+KEEP="$TMP/keep"
+mkdir -m 700 "$MNT" "$KEEP"
+ATTACHED=0
+cleanup() {
+  mountpoint -q "$MNT" && sudo umount "$MNT"
+  rm -rf -- "${TMP:?}"
+  if [ "$ATTACHED" = 1 ]; then
+    "$USBIPD" detach --hardware-id "$SS_FLASH_USB_ID" 2>&1 | tr -d '\r' | grep -v '^usbipd: info:' || true
+  fi
+}
+trap cleanup EXIT
+
+sudo modprobe usb-storage
+if [ -z "$(usb_disks)" ] && [ -x "$USBIPD" ]; then
+  [ -n "${SS_FLASH_USB_ID:-}" ] || die "no USB disk; set SS_FLASH_USB_ID to the card reader's VID:PID"
+  echo "Attaching the card reader ($SS_FLASH_USB_ID) to WSL"
+  OUT="$("$USBIPD" attach --wsl --hardware-id "$SS_FLASH_USB_ID" 2>&1 | tr -d '\r')" \
+    || die "couldn't attach the card reader:"$'\n'"$OUT"$'\n'"If Windows is using it, bind it with --force from an admin prompt: usbipd bind --force --hardware-id $SS_FLASH_USB_ID"
+  ATTACHED=1
+  for _ in $(seq 30); do [ -n "$(usb_disks)" ] && break; sleep 1; done
+fi
+
+mapfile -t DISKS < <(usb_disks)
+[ ${#DISKS[@]} -eq 1 ] || die "expected one USB disk, found ${#DISKS[@]}: ${DISKS[*]:-none}"
+DEV="${DISKS[0]}"
+SIZE="$(lsblk -dnbo SIZE "$DEV")"
+[ "$SIZE" -gt 0 ] || die "$DEV has no card in it"
+[ "$SIZE" -le $((256 * 1024 ** 3)) ] || die "$DEV is over 256 GB; not a microSD card?"
+lsblk -o NAME,SIZE,MODEL,LABEL "$DEV"
+
+if [ "$CHECK" = 1 ]; then
+  LEN="$(stat -c %s "$IMAGE")"
+  [ "$LEN" -le "$SIZE" ] || die "the image is bigger than the card"
+  WANT="$(sha256sum < "$IMAGE" | cut -d' ' -f1)"
+  echo "Reading the first $LEN bytes of $DEV"
+  GOT="$(sudo head -c "$LEN" "$DEV" | sha256sum | cut -d' ' -f1)"
+  echo "image: $WANT"
+  echo "card:  $GOT"
+  [ "$GOT" = "$WANT" ] || die "the card doesn't hold $(basename "$IMAGE")"
+  echo "The card holds $(basename "$IMAGE")."
+  exit 0
+fi
+
+read -r -p "Erase $DEV and write $(basename "$IMAGE") to it? Type ${DEV#/dev/} to go on: " ANSWER
+[ "$ANSWER" = "${DEV#/dev/}" ] || die "cancelled"
+
+BOOT="$(lsblk -lnpo NAME,FSTYPE "$DEV" | awk '$2 == "vfat" { print $1; exit }')"
+if [ -n "$BOOT" ] && sudo mount -o ro "$BOOT" "$MNT"; then
+  for f in wifi.txt wpa_supplicant.conf authorized_keys tailscale; do
+    [ -e "$MNT/$f" ] && cp -r "$MNT/$f" "$KEEP/"
+  done
+  sudo umount "$MNT"
+fi
+echo "Keeping from the card: $(ls "$KEEP" | tr '\n' ' ')"
+
+sudo dd if="$IMAGE" of="$DEV" bs=4M conv=fsync status=progress
+echo "Checking what was written"
+sudo cmp -n "$(stat -c %s "$IMAGE")" "$IMAGE" "$DEV" || die "the card doesn't match the image"
+sudo blockdev --rereadpt "$DEV"
+for _ in $(seq 10); do [ -b "${DEV}1" ] && break; sleep 0.5; done
+
+sudo mount -o uid="$(id -u)",gid="$(id -g)" "${DEV}1" "$MNT"
+cp -r "$KEEP/." "$MNT/"
+[ -n "$AUTHKEY" ] && cp "$AUTHKEY" "$MNT/tailscale-authkey"
+sync
+echo "Boot partition: $(ls "$MNT" | tr '\n' ' ')"
+echo "Done. Put the card in the device."
