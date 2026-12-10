@@ -56,7 +56,6 @@ rsync -aL --no-owner --no-group --delete --info=stats1 \
   --exclude=seedsigner-screenshots/ --exclude=coverage_html_report/ \
   --exclude=enclosures/ \
   --exclude='*.mo' --exclude=settings.json \
-  --exclude=Proposal.md --exclude=AGENTS.md \
   ./ "$HOST:$DEST/"
 
 if [ -n "$BRANCH" ]; then

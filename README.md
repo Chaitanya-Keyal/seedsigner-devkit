@@ -133,9 +133,9 @@ works).
 **HDMI mirror** (`SCALE VT`; `on` is `1 3`, actual size on tty3): each frame is drawn
 on the HDMI framebuffer inside a sketch of the device, scaled up `SCALE` times (`auto`
 picks the largest whole scale that fits), while virtual terminal `VT` is active and a
-monitor is plugged in. Plugging a monitor in, or starting
-the app with one connected, switches HDMI to that VT; unplugging it gives the LCD back.
-Alt+F1 shows the shell and Alt+F3 the app again, or `chvt 1` / `chvt 3` over SSH. The
+monitor is plugged in. Plugging a monitor in, or starting the app with one connected,
+switches HDMI to that VT; unplugging it gives the LCD back. Alt+F1 shows the shell and
+Alt+F3 the app again, or `chvt 1` / `chvt 3` over SSH. The
 device's own LCD shows "Showing on HDMI monitor" while the mirror is on screen. The
 monitor is detected from the board's HDMI hotplug pin; boards without one (the Pi 4)
 treat a monitor as always connected. Changing Settings > Display type changes the
