@@ -3,13 +3,17 @@
 # Write a seedsigner-os image to a microSD card in a USB card reader (Linux or WSL).
 #
 #   ss-flash <image.img>                          the card becomes exactly the image
-#   ss-flash <image.img> --dev [--authkey FILE]   also keep the card's boot files
+#   ss-flash <image.img> --dev [--authkey FILE]   keep the dev card's network and settings
 #   ss-flash --check <image.img>                  does the card hold this image?
 #
 # It writes with dd and reads the card back to check it, only to the one USB disk
-# present, after you type its name. --dev keeps wifi.txt, wpa_supplicant.conf,
-# authorized_keys and tailscale/ from the old card, plus FILE as tailscale-authkey, so a
-# reflashed dev device comes back on the same network. --check only reads.
+# present, after you type its name. --check only reads.
+#
+# --dev keeps, from the old card, the boot partition's wifi.txt, wpa_supplicant.conf,
+# authorized_keys and tailscale/, and the data partition's Tailscale login, app settings
+# and ss-display settings, so a reflashed dev device comes back on the same network as
+# the same Tailscale node. FILE goes on as tailscale-authkey, for a first login. The
+# app and its venv aren't kept: run ss-deploy and ss-device-setup.
 #
 # On WSL it attaches the reader with usbipd-win: set SS_FLASH_USB_ID to its VID:PID (or
 # several, space-separated) and bind each once from an admin prompt
@@ -26,7 +30,7 @@ while [ $# -gt 0 ]; do
     --dev) KEEPFILES=1; shift ;;
     --authkey) AUTHKEY="${2:-}"; [ -f "$AUTHKEY" ] || die "no auth key file: $AUTHKEY"; shift 2 ;;
     --check) CHECK=1; shift ;;
-    -h|--help) sed -n '3,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '3,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "unknown option: $1" ;;
     *) [ -z "$IMAGE" ] || die "one image only"; IMAGE="$1"; shift ;;
   esac
@@ -84,13 +88,24 @@ read -r -p "Erase $DEV and write $(basename "$IMAGE") to it? Type ${DEV#/dev/} t
 
 if [ "$KEEPFILES" = 1 ]; then
   BOOT="$(lsblk -lnpo NAME,FSTYPE "$DEV" | awk '$2 == "vfat" { print $1; exit }')"
-  if [ -n "$BOOT" ] && sudo mount -o ro "$BOOT" "$MNT"; then
+  if [ -n "$BOOT" ]; then
+    sudo mount -o ro "$BOOT" "$MNT" || die "can't read the card's boot partition"
     for f in wifi.txt wpa_supplicant.conf authorized_keys tailscale; do
       [ ! -e "$MNT/$f" ] || cp -r "$MNT/$f" "$KEEP/"
     done
     sudo umount "$MNT"
   fi
-  echo "Keeping from the card: $(ls "$KEEP" | tr '\n' ' ')"
+  DATA="$(lsblk -lnpo NAME,FSTYPE "$DEV" | awk '$2 == "ext4" { print $1; exit }')"
+  KEPT=()
+  if [ -n "$DATA" ]; then
+    sudo mount -o ro "$DATA" "$MNT" || die "can't read the card's data partition"
+    for f in tailscale/state seedsigner/src/settings.json display-mirror display-region display-shim-off; do
+      [ ! -e "$MNT/$f" ] || KEPT+=("$f")
+    done
+    [ ${#KEPT[@]} -eq 0 ] || sudo tar -C "$MNT" -cf - "${KEPT[@]}" > "$TMP/data.tar"
+    sudo umount "$MNT"
+  fi
+  echo "Keeping from the card: $(ls "$KEEP" | tr '\n' ' ')${KEPT[*]:-}"
 fi
 
 sudo dd if="$IMAGE" of="$DEV" bs=4M conv=fsync status=progress
@@ -103,6 +118,13 @@ if [ "$KEEPFILES" = 1 ]; then
   sudo mount -o uid="$(id -u)",gid="$(id -g)" "${DEV}1" "$MNT"
   cp -r "$KEEP/." "$MNT/"
   [ -z "$AUTHKEY" ] || cp "$AUTHKEY" "$MNT/tailscale-authkey"
-  sync
   echo "Boot partition: $(ls "$MNT" | tr '\n' ' ')"
+  sudo umount "$MNT"
+  if [ -s "$TMP/data.tar" ]; then
+    for _ in $(seq 10); do [ -b "${DEV}2" ] && break; sleep 0.5; done
+    sudo mount "${DEV}2" "$MNT"
+    sudo tar -C "$MNT" -xpf - < "$TMP/data.tar"
+    sudo umount "$MNT"
+  fi
+  sync
 fi

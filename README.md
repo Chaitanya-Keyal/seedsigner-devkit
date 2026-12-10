@@ -17,7 +17,7 @@ None of this changes the app. It all lives outside the app's source tree.
 | `host/ss-deploy` | your machine | Syncs a checkout (clone or git worktree) to the device and restarts the app |
 | `host/ss-device-setup` | your machine | Creates the app's venv if needed and installs the `device/` files |
 | `host/ss-display` | your machine | Shows or toggles the HDMI mirror, cropped LCD and display shim |
-| `host/ss-flash` | your machine (Linux; WSL via usbipd) | Writes an image to a microSD card; `--dev` keeps the card's boot files |
+| `host/ss-flash` | your machine (Linux; WSL via usbipd) | Writes an image to a microSD card; `--dev` keeps the card's network and settings |
 | `device/sitecustomize.py` | device | HDMI mirror, USB keyboard as buttons, cropped LCD region, service log |
 | `device/bashrc`, `device/bash_profile` | device | Root shell: prompt, history, aliases `ll`, `app`, `applog`, `logs`, and a note of the devkit commands on ssh login |
 | `image/` | image build | Changes to seedsigner-os: Tailscale, console and reboot fixes, fixed HDMI mode, full CPU speed, a `wifi.txt` example |
@@ -55,15 +55,19 @@ git apply <devkit>/image/pi02w-dev.patch
 
 ```
 ss-flash <image.img>                          # the card becomes exactly the image
-ss-flash <image.img> --dev [--authkey FILE]   # also keep the card's boot files
+ss-flash <image.img> --dev [--authkey FILE]   # keep the dev card's network and settings
 ss-flash --check <image.img>                  # does the card hold this image?
 ```
 
 It writes to the one USB disk present, after you type its name, and reads it back to
 check it. Without `--dev` nothing from the old card survives, so a release card never
-carries dev wifi or ssh keys and still passes `--check`. `--dev` keeps `wifi.txt`,
-`wpa_supplicant.conf`, `authorized_keys` and `tailscale/`, and `--authkey` adds a
-Tailscale auth key. Needs sudo.
+carries dev wifi or ssh keys and still passes `--check`. Needs sudo.
+
+`--dev` keeps the boot partition's `wifi.txt`, `wpa_supplicant.conf`, `authorized_keys`
+and `tailscale/`, and the data partition's Tailscale login, app `settings.json` and
+`ss-display` settings, so the device comes back as the same Tailscale node with no new
+key. The app and its venv aren't kept: run `ss-deploy` and `ss-device-setup` after it
+boots. `--authkey` adds a Tailscale auth key, for a card that isn't logged in yet.
 
 On WSL, bind the reader once from an admin prompt with
 `usbipd bind --force --hardware-id VID:PID` ([usbipd-win](https://github.com/dorssel/usbipd-win);
