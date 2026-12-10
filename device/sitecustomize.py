@@ -28,8 +28,11 @@ exactly as usual.
    /var/log; the previous run's log is kept as seedsigner.log.1. A run from a terminal
    is left alone.
 
-The two config files are re-read as frames are drawn; delete one to switch that hack
-off. This file lives in the app venv's site-packages, which ss-deploy never touches;
+host/ss-display writes these files. The two config files are re-read as frames are
+drawn; delete one to switch that hack off. If /mnt/data/display-shim-off exists when the app starts, 1-3 are all off and the
+display and button code runs untouched, as on a stock image (4's log still works).
+
+This file lives in the app venv's site-packages, which ss-deploy never touches;
 recreating the venv removes it, so reinstall it with host/ss-device-setup.
 """
 import importlib.abc
@@ -51,6 +54,7 @@ _BUTTONS = "seedsigner.hardware.buttons"
 _pressed_buttons = None
 _REGION_CONFIG = "/mnt/data/display-region"
 _MIRROR_CONFIG = "/mnt/data/display-mirror"
+_SHIM_OFF = os.path.exists("/mnt/data/display-shim-off")
 
 
 def _read_ints(path, count):
@@ -656,14 +660,15 @@ class _Finder(importlib.abc.MetaPathFinder):
         return spec
 
 
-sys.meta_path.insert(0, _Finder())
+if not _SHIM_OFF:
+    sys.meta_path.insert(0, _Finder())
 
 
 # Started by the service (boot or `seedsigner restart`), whose output goes to /dev/null
 _LOG = "/var/log/seedsigner.log"
 if sys.argv[0].endswith("main.py") and os.path.realpath("/proc/self/fd/2") == "/dev/null":
     _mirror_config = _read_mirror_config()
-    if _mirror_config and _hdmi_monitor():
+    if _mirror_config and _hdmi_monitor() and not _SHIM_OFF:
         _switch_vt(_mirror_config[1])  # app on HDMI
     try:
         os.replace(_LOG, _LOG + ".1")

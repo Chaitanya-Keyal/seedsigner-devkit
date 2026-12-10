@@ -10,9 +10,8 @@ if [ -n "$SSH_CONNECTION" ] && [[ $- == *i* ]]; then
                                  follow its log (/var/log/seedsigner.log)
   * chvt 3 | chvt 1              HDMI: show the app | the shell
                                  (Alt+F3 | Alt+F1 on a keyboard)
-  * /mnt/data/display-mirror     "SCALE VT": HDMI mirror and keyboard as
-                                 buttons (delete the file to turn off)
-  * /mnt/data/display-region     "SIZE X Y": draw the app in part of the LCD
+  * ss-display (your machine)    HDMI mirror, cropped LCD, display shim:
+                                 show them or turn them on and off
 
 MOTD
 fi

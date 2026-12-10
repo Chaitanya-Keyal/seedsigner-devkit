@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+#
+# Show or change the devkit's display settings on a seedsigner-os -dev device.
+#
+#   ss-display                           what's on
+#   ss-display mirror on|off|"SCALE VT"  HDMI mirror and keyboard (on = "1 3": actual
+#                                        size on tty3; SCALE can be "auto")
+#   ss-display region off|"SIZE X Y"     draw the app at SIZE x SIZE at (X, Y) on the LCD
+#   ss-display shim on|off               off: the app's own display and button code,
+#                                        untouched, as on a stock image
+#
+# mirror and region apply straight away; shim restarts the app. They're files on the data
+# partition (display-mirror, display-region, display-shim-off), read by
+# device/sitecustomize.py. Set SEEDSIGNER_HOST to the device's ssh host (default:
+# seedsigner-dev).
+
+set -euo pipefail
+
+case "${1:-}:$#" in
+  :0 | mirror:2 | region:2 | shim:2) ;;
+  -h:1 | --help:1) sed -n '3,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  *) echo "usage: ss-display [mirror on|off|\"SCALE VT\" | region off|\"SIZE X Y\" | shim on|off]" >&2
+     exit 1 ;;
+esac
+
+# ssh joins its arguments into one command line, so quote them for the remote shell
+ssh "${SEEDSIGNER_HOST:-seedsigner-dev}" "sh -s -- $(printf '%q ' "$@")" <<'REMOTE'
+set -e
+cd /mnt/data
+case "$1:$2" in
+  mirror:off | region:off) rm -f "display-$1" ;;
+  mirror:on) echo "1 3" > display-mirror ;;
+  mirror:*) echo "$2" > display-mirror ;;
+  region:on) echo "ss-display: region needs \"SIZE X Y\"" >&2; exit 1 ;;
+  region:*) echo "$2" > display-region ;;
+  shim:on) rm -f display-shim-off; seedsigner restart >/dev/null ;;
+  shim:off) touch display-shim-off; seedsigner restart >/dev/null ;;
+  shim:*) echo "ss-display: shim on or off" >&2; exit 1 ;;
+esac
+echo "mirror  $(cat display-mirror 2>/dev/null || echo off)"
+echo "region  $(cat display-region 2>/dev/null || echo off)"
+[ -e display-shim-off ] && echo "shim    off (stock drivers)" || echo "shim    on"
+REMOTE

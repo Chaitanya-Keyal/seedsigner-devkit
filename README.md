@@ -16,6 +16,7 @@ None of this changes the app. It all lives outside the app's source tree.
 | --- | --- | --- |
 | `host/ss-deploy` | your machine | Syncs a checkout (clone or git worktree) to the device and restarts the app |
 | `host/ss-device-setup` | your machine | Creates the app's venv if needed and installs the `device/` files |
+| `host/ss-display` | your machine | Shows or toggles the HDMI mirror, cropped LCD and display shim |
 | `host/ss-flash` | your machine (Linux; WSL via usbipd) | Writes an image to a microSD card; `--dev` keeps the card's boot files |
 | `device/sitecustomize.py` | device | HDMI mirror, USB keyboard as buttons, cropped LCD region, service log |
 | `device/bashrc`, `device/bash_profile` | device | Root shell: prompt, history, aliases `ll`, `app`, `applog`, `logs`, and a note of the devkit commands on ssh login |
@@ -79,13 +80,12 @@ On WSL, bind the reader once from an admin prompt with
 
    ```
    ss-deploy <checkout> --no-restart    # the app's code
-   ss-device-setup [--hdmi]             # venv (first run, ~3 minutes), the device files
+   ss-device-setup                      # venv (first run, ~3 minutes), the device files
+   ss-display mirror on                 # optional: HDMI mirror and keyboard (below)
    ```
 
-   `--hdmi` turns on the HDMI mirror and keyboard (below).
-
-An ssh host for the device is assumed. Both scripts use `SEEDSIGNER_HOST` (default
-`seedsigner-dev`):
+An ssh host for the device is assumed. `ss-deploy`, `ss-device-setup` and `ss-display`
+use `SEEDSIGNER_HOST` (default `seedsigner-dev`):
 
 ```
 Host seedsigner-dev
@@ -111,14 +111,25 @@ protocol, `scp -O`, or `ssh seedsigner-dev 'cat > /path/to/file' < file`.
 ## Display, keyboard and logs
 
 These come from `device/sitecustomize.py`, which `ss-device-setup` installs in the app's
-venv (rerun it if you recreate the venv). Without its two config files on the data
-partition it only writes the log; each file switches a feature on, is re-read while the
-app runs, and can be deleted to switch it off again.
+venv (rerun it if you recreate the venv). Turn them on and off from your machine:
 
-**HDMI mirror**: `/mnt/data/display-mirror` holds `SCALE VT`; `ss-device-setup --hdmi`
-writes `1 3`. Each frame is drawn on the HDMI framebuffer inside a sketch of the device,
-scaled up `SCALE` times (`auto` picks the largest whole scale that fits), while virtual
-terminal `VT` is active and a monitor is plugged in. Plugging a monitor in, or starting
+```
+ss-display                           # what's on
+ss-display mirror on|off|"SCALE VT"  # HDMI mirror and keyboard
+ss-display region off|"SIZE X Y"     # cropped LCD
+ss-display shim on|off               # off: the app's own display and button code
+```
+
+Each is a file on the data partition (`display-mirror`, `display-region`,
+`display-shim-off`). The mirror and region change straight away; the shim restarts the
+app. With the shim off, the display and button code runs untouched, as on a stock
+image: no mirror, keyboard, cropped LCD or display-type letterboxing (the log still
+works).
+
+**HDMI mirror** (`SCALE VT`; `on` is `1 3`, actual size on tty3): each frame is drawn
+on the HDMI framebuffer inside a sketch of the device, scaled up `SCALE` times (`auto`
+picks the largest whole scale that fits), while virtual terminal `VT` is active and a
+monitor is plugged in. Plugging a monitor in, or starting
 the app with one connected, switches HDMI to that VT; unplugging it gives the LCD back.
 Alt+F1 shows the shell and Alt+F3 the app again, or `chvt 1` / `chvt 3` over SSH. The
 device's own LCD shows "Showing on HDMI monitor" while the mirror is on screen. The
@@ -131,9 +142,8 @@ and its VT active, the arrow keys are the joystick, Enter or Space is the joysti
 press, and 1, 2 and 3 are KEY1-3. The sketch lights up pressed buttons. On any other VT
 the keyboard only reaches the shell.
 
-**Cropped LCD**: `/mnt/data/display-region` holds `SIZE X Y`. Every frame is scaled to
-`SIZE`x`SIZE` and drawn at (`X`, `Y`) on the LCD, the rest black. Useful when part of
-the panel is damaged.
+**Cropped LCD** (`SIZE X Y`): every frame is scaled to `SIZE`x`SIZE` and drawn at
+(`X`, `Y`) on the LCD, the rest black. Useful when part of the panel is damaged.
 
 **Logs**: the image starts the app with its output on `/dev/null`. The shim sends the
 service's stdout and stderr to `/var/log/seedsigner.log` instead (RAM, so it's gone at
