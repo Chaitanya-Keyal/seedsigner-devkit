@@ -16,7 +16,7 @@ None of this changes the app. It all lives outside the app's source tree.
 | --- | --- | --- |
 | `host/ss-deploy` | your machine | Syncs a checkout (clone or git worktree) to the device and restarts the app |
 | `host/ss-device-setup` | your machine | Creates the app's venv if needed and installs the `device/` files |
-| `host/ss-flash` | your machine (Linux; WSL via usbipd) | Writes an image to a microSD card, keeping the card's boot files |
+| `host/ss-flash` | your machine (Linux; WSL via usbipd) | Writes an image to a microSD card; `--dev` keeps the card's boot files |
 | `device/sitecustomize.py` | device | HDMI mirror, USB keyboard as buttons, cropped LCD region, service log |
 | `device/bashrc`, `device/bash_profile` | device | Root shell: prompt, history, aliases `ll`, `app`, `applog`, `logs`, and a note of the devkit commands on ssh login |
 | `image/` | image build | Changes to seedsigner-os: Tailscale, console and reboot fixes, fixed HDMI mode, full CPU speed, a `wifi.txt` example |
@@ -53,29 +53,25 @@ git apply <devkit>/image/pi02w-dev.patch
 ## Flashing a card
 
 ```
-ss-flash <image.img> [--authkey FILE]
+ss-flash <image.img>                          # the card becomes exactly the image
+ss-flash <image.img> --dev [--authkey FILE]   # also keep the card's boot files
+ss-flash --check <image.img>                  # does the card hold this image?
 ```
 
-It writes the image to the microSD card in a USB card reader with `dd`, reads it back to
-check it, and keeps the card's `wifi.txt`, `wpa_supplicant.conf`, `authorized_keys` and
-`tailscale/`, so a reflashed device comes back on the same network. `--authkey` adds a
-Tailscale auth key. It only ever writes to the one USB disk present, and asks you to type
-its name first. Needs sudo.
+It writes to the one USB disk present, after you type its name, and reads it back to
+check it. Without `--dev` nothing from the old card survives, so a release card never
+carries dev wifi or ssh keys and still passes `--check`. `--dev` keeps `wifi.txt`,
+`wpa_supplicant.conf`, `authorized_keys` and `tailscale/`, and `--authkey` adds a
+Tailscale auth key. Needs sudo.
 
-`ss-flash --check <image.img>` only reads: it compares the card's first bytes with the
-image's sha256, to tell which release image a card holds (a release device never writes
-to its card; a dev card never matches, as `ss-flash` puts its boot files back).
-
-On WSL the reader has to be handed over with
-[usbipd-win](https://github.com/dorssel/usbipd-win): bind it once from an admin prompt
-with `usbipd bind --force --hardware-id VID:PID` (the ID from `usbipd list`) and set
-`SS_FLASH_USB_ID=VID:PID`; `ss-flash` then attaches it while it runs. `--force` because
-Windows mounts the card's boot partition and won't let go of the reader otherwise; it
-also means Windows can't use the reader until `usbipd unbind --hardware-id VID:PID`.
+On WSL, bind the reader once from an admin prompt with
+`usbipd bind --force --hardware-id VID:PID` ([usbipd-win](https://github.com/dorssel/usbipd-win);
+`--force` because Windows otherwise holds on to it) and set `SS_FLASH_USB_ID=VID:PID`
+(several readers: space-separated IDs).
 
 ## Setting up a freshly flashed card
 
-1. On the boot partition (`ss-flash` keeps these from a card that had them):
+1. On the boot partition (`ss-flash --dev` keeps these from a card that had them):
    `authorized_keys` (your ssh public key), `wifi.txt` (see
    `image/boot/wifi.txt.example`: network name, password, two-letter country code, LF
    line endings; Pi Zero boards only see 2.4 GHz), and the Tailscale files below.
