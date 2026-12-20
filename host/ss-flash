@@ -57,10 +57,12 @@ trap cleanup EXIT
 sudo modprobe usb-storage
 if [ -z "$(usb_disks)" ] && [ -x "$USBIPD" ]; then
   [ -n "${SS_FLASH_USB_ID:-}" ] || die "no USB disk; set SS_FLASH_USB_ID to the card reader's VID:PID"
+  ERRORS=""
   for id in $SS_FLASH_USB_ID; do
-    "$USBIPD" attach --wsl --hardware-id "$id" >/dev/null 2>&1 && ATTACHED="$id" && break
+    OUT="$("$USBIPD" attach --wsl --hardware-id "$id" 2>&1 | tr -d '\r')" && ATTACHED="$id" && break
+    ERRORS+=$'\n'"$(grep 'error' <<< "$OUT" || true)"
   done
-  [ -n "$ATTACHED" ] || die "couldn't attach a card reader ($SS_FLASH_USB_ID): plugged in, bound with --force?"
+  [ -n "$ATTACHED" ] || die "couldn't attach a card reader ($SS_FLASH_USB_ID):$ERRORS"
   echo "Attached the card reader ($ATTACHED) to WSL"
   for _ in $(seq 30); do [ -n "$(usb_disks)" ] && break; sleep 1; done
 fi
