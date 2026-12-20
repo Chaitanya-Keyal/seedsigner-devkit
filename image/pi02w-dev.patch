@@ -46,3 +46,36 @@ index a025564..f694d41 100644
 +# The BCM2835 watchdog driver is what restarts the board; without it reboot halts
 +CONFIG_WATCHDOG=y
 +CONFIG_BCM2835_WDT=y
+diff --git a/opt/rootfs-overlay-dev/etc/init.d/S35network b/opt/rootfs-overlay-dev/etc/init.d/S35network
+index f7cf6e4..e300fa0 100755
+--- a/opt/rootfs-overlay-dev/etc/init.d/S35network
++++ b/opt/rootfs-overlay-dev/etc/init.d/S35network
+@@ -26,7 +26,7 @@ start_wired() {
+ 		done
+ 		for IFACE in $IFACES; do
+ 			ifconfig "$IFACE" up 2>/dev/null
+-			udhcpc -i "$IFACE" -b -t 0 >/dev/null 2>&1
++			udhcpc -i "$IFACE" -x "hostname:$(hostname)" -b -t 0 >/dev/null 2>&1
+ 		done
+ 	) &
+ }
+@@ -42,8 +42,8 @@ start_usb_gadget() {
+ 
+ 		# Quick one-shot probe: does anything on the other end of the cable
+ 		# hand out an address (e.g. macOS/Windows internet sharing)?
+-		if udhcpc -i usb0 -n -q -t 3 -T 3 >/dev/null 2>&1; then
+-			udhcpc -i usb0 -b -t 0 >/dev/null 2>&1
++		if udhcpc -i usb0 -x "hostname:$(hostname)" -n -q -t 3 -T 3 >/dev/null 2>&1; then
++			udhcpc -i usb0 -x "hostname:$(hostname)" -b -t 0 >/dev/null 2>&1
+ 		else
+ 			ifconfig usb0 10.55.0.1 netmask 255.255.255.248
+ 			mkdir -p /var/lib/misc
+@@ -86,7 +86,7 @@ start_wifi() {
+ 		if [ -e /sys/class/net/wlan0 ]; then
+ 			ifconfig wlan0 up 2>/dev/null
+ 			wpa_supplicant -B -i wlan0 -c /etc/wpa_supplicant.conf
+-			udhcpc -i wlan0 -b -t 0 >/dev/null 2>&1
++			udhcpc -i wlan0 -x "hostname:$(hostname)" -b -t 0 >/dev/null 2>&1
+ 		else
+ 			echo "network: WARNING: wifi credentials found but no wlan0" > /dev/kmsg
+ 		fi

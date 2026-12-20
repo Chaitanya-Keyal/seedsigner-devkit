@@ -20,7 +20,7 @@ None of this changes the app. It all lives outside the app's source tree.
 | `host/ss-flash` | your machine (Linux; WSL via usbipd) | Writes an image to a microSD card; `--dev` keeps the card's network and settings |
 | `device/sitecustomize.py` | device | HDMI mirror, USB keyboard as buttons, cropped LCD region, service log |
 | `device/bashrc`, `device/bash_profile` | device | Root shell: prompt, history, aliases `ll`, `app`, `applog`, `logs`, and a note of the devkit commands on ssh login |
-| `image/` | image build | Changes to seedsigner-os: Tailscale, console and reboot fixes, fixed HDMI mode, full CPU speed, a `wifi.txt` example |
+| `image/` | image build | Changes to seedsigner-os: Tailscale, console and reboot fixes, fixed HDMI mode, full CPU speed, hostname over DHCP, a `wifi.txt` example |
 | `host/p4` | your machine (Linux; WSL adds usbipd attach) | Board log, REPL, overlay deploy and flashing for an ESP32-P4 on the MicroPython port |
 
 Tested on a Pi Zero 2 W with the Waveshare 1.3" LCD HAT.
@@ -50,6 +50,9 @@ git apply <devkit>/image/pi02w-dev.patch
     and the TV mode's limited-range colour shows black as dark grey on a PC monitor.
     Pick another `hdmi_mode` if your monitor can't do 1080p.
   - sets `force_turbo=1`, so the CPU runs at 1 GHz instead of 600 MHz (see below).
+  - makes `S35network` (shared by every board) send the hostname, `seedsigner-dev`,
+    with its DHCP requests, so routers and phone hotspots list the device by name
+    instead of as an unknown device.
 
 ## Flashing a card
 
